@@ -2,6 +2,14 @@
 
 Format: dated, brief, reversible. This log records document and architecture decisions — never economics. Each entry names the artifacts it changed.
 
+## 2026-08-21 — Seal Research Search Lineage and Refuse Fabricated Multiplicity Metrics (D-119)
+
+Issue #187 consolidates fixed-grid research-choice accounting around the existing `kaizen::research_debt::GlobalTrialLedger`. Trials are registered before evaluation, finalized once into typed terminal states (including evaluator failure), and sealed only against the exact preregistered variant-hash set. The new deterministic search-ledger artifact surface writes canonical JSONL plus a hash-bound multiplicity summary while retaining discarded and failed choices.
+
+The unwired `evaluation/multiple_testing.rs` surface and its hardcoded families and surrogate PBO/DSR formulas are removed. Without the required aligned matrices and statistical inputs, PBO/DSR remain explicitly uncomputed and the verdict remains `NO_ECONOMIC_CLAIM`. Adaptive search, ranking, frozen-OOS access, and any profitability claim remain outside scope.
+
+Artifacts changed: `v8-core/src/kaizen/{mod.rs,research_debt.rs,adaptive.rs,search_ledger.rs}`, `v8-core/src/main.rs`, removal of `v8-core/src/evaluation/multiple_testing.rs`, refusal of the former hardcoded multiplicity writer in `v8-core/src/evaluation/mod.rs`, `docs/issues/ISSUE_AUD004B_SEARCH_LINEAGE_AND_MULTIPLICITY_LEDGER.md`, `docs/audits/RESEARCH_SEARCH_LINEAGE_AUDIT.md`, `docs/tr/RESEARCH_SEARCH_LINEAGE_AUDIT.md`, `docs/contracts/IMPLEMENTATION_LAYOUT.md`, decision registers, `docs/CHANGELOG.md`, monograph builder, and generated EN/TR monographs.
+
 ## 2026-08-19 — Deploy V8 Work-Item / PR Governance v1.2 and Start Measured Pilot (D-117)
 
 Deployed the canonical V8 Work-Item, Pull-Request & Merge Governance v1.2 pack across the repository:
