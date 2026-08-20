@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::kaizen::challenger::{ChallengerFamilySpec, ChallengerVariant};
 use crate::kaizen::diagnosis::VariantId;
-use crate::kaizen::research_debt::GlobalTrialLedger;
+use crate::kaizen::search_ledger::{GlobalTrialLedger, PerformanceSummary, TrialStatus};
 
 /// Multi-variant candidate sweep execution mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -97,11 +97,13 @@ pub struct SweepReceipt {
     pub sweep_id: String,
     pub mode: SweepMode,
     pub variants_evaluated: usize,
+    pub variants_replayed: usize,
     pub initial_research_choices: u64,
     pub final_research_choices: u64,
     pub total_trials_registered: u64,
     pub best_variant_id: Option<VariantId>,
     pub best_variant_score: Option<f64>,
+    pub execution_failures: usize,
 }
 
 /// Sweep execution engine.
@@ -137,24 +139,85 @@ impl SweepEngine {
                 let initial_debt = ledger.research_choice_count();
                 let mut best_variant = None;
                 let mut best_score = f64::NEG_INFINITY;
+                let mut evaluated = Vec::new();
+                let mut execution_failures = 0;
+                let mut variants_evaluated = 0;
+                let mut variants_replayed = 0;
 
                 for v in &variants {
+                    let terminal_replay = ledger
+                        .get_by_hash(&v.variant_hash)
+                        .filter(|entry| entry.status.is_terminal())
+                        .cloned();
                     // Register candidate in global research debt ledger
-                    ledger.record_trial(
-                        &v.family_id,
-                        &v.variant_id,
-                        &v.variant_hash,
-                        &config.dataset_lineage,
-                        v.parameter_values.clone(),
-                        vec![format!("sweep_{}", config.sweep_id)],
-                        None,
-                    );
+                    ledger
+                        .record_trial(
+                            &v.family_id,
+                            &v.variant_id,
+                            &v.variant_hash,
+                            &config.dataset_lineage,
+                            &config.target_metric,
+                            v.parameter_values.clone(),
+                            vec![format!("sweep_{}", config.sweep_id)],
+                            None,
+                        )
+                        .map_err(|e| SweepError::InvalidSweepConfiguration(e.to_string()))?;
+                    if let Some(entry) = terminal_replay {
+                        variants_replayed += 1;
+                        if let Some(summary) = entry.performance_summary {
+                            if summary.metric_value > best_score {
+                                best_score = summary.metric_value;
+                                best_variant = Some(entry.variant_id);
+                            }
+                        }
+                        continue;
+                    }
+                    variants_evaluated += 1;
 
-                    let score = evaluate_variant(v).map_err(SweepError::ExecutionFailure)?;
+                    let score = match evaluate_variant(v) {
+                        Ok(score) if score.is_finite() => score,
+                        Ok(_) => {
+                            ledger
+                                .record_execution_failure(
+                                    &v.variant_hash,
+                                    "non-finite evaluator result".into(),
+                                )
+                                .map_err(|e| SweepError::ExecutionFailure(e.to_string()))?;
+                            execution_failures += 1;
+                            continue;
+                        }
+                        Err(error) => {
+                            ledger
+                                .record_execution_failure(&v.variant_hash, error)
+                                .map_err(|e| SweepError::ExecutionFailure(e.to_string()))?;
+                            execution_failures += 1;
+                            continue;
+                        }
+                    };
+                    ledger
+                        .mark_evaluated(
+                            &v.variant_hash,
+                            Some(PerformanceSummary {
+                                metric_name: config.target_metric.clone(),
+                                metric_value: score,
+                            }),
+                        )
+                        .map_err(|e| SweepError::ExecutionFailure(e.to_string()))?;
+                    evaluated.push((v.variant_hash.clone(), score));
                     if score > best_score {
                         best_score = score;
                         best_variant = Some(v.variant_id.clone());
                     }
+                }
+                for (hash, score) in evaluated {
+                    let status = if score == best_score {
+                        TrialStatus::Survived
+                    } else {
+                        TrialStatus::Pruned
+                    };
+                    ledger
+                        .finalize(&hash, status)
+                        .map_err(|e| SweepError::ExecutionFailure(e.to_string()))?;
                 }
 
                 let final_debt = ledger.research_choice_count();
@@ -162,16 +225,18 @@ impl SweepEngine {
                 Ok(SweepReceipt {
                     sweep_id: config.sweep_id.clone(),
                     mode: SweepMode::FixedSample,
-                    variants_evaluated: variants.len(),
+                    variants_evaluated,
+                    variants_replayed,
                     initial_research_choices: initial_debt,
                     final_research_choices: final_debt,
-                    total_trials_registered: variants.len() as u64,
+                    total_trials_registered: final_debt - initial_debt,
                     best_variant_id: best_variant,
                     best_variant_score: if best_score.is_finite() {
                         Some(best_score)
                     } else {
                         None
                     },
+                    execution_failures,
                 })
             }
         }
@@ -211,7 +276,12 @@ mod tests {
 
         let receipt = SweepEngine::execute_sweep(&config, &mut ledger, |variant| {
             // Mock deterministic score computation
-            let score = variant.parameter_values.get("multiplier").copied().unwrap_or(0.0) * 0.1;
+            let score = variant
+                .parameter_values
+                .get("multiplier")
+                .copied()
+                .unwrap_or(0.0)
+                * 0.1;
             Ok(score)
         })
         .expect("FixedSample sweep must succeed");
@@ -223,8 +293,90 @@ mod tests {
         assert_eq!(receipt.total_trials_registered, 6);
         assert!(receipt.best_variant_id.is_some());
         assert_eq!(receipt.best_variant_score, Some(0.25));
+        assert_eq!(receipt.execution_failures, 0);
+        assert_eq!(receipt.variants_evaluated, 6);
+        assert_eq!(receipt.variants_replayed, 0);
 
         assert_eq!(ledger.research_choice_count(), 6);
+        let expected: Vec<_> = ledger
+            .entries()
+            .iter()
+            .map(|e| e.variant_hash.clone())
+            .collect();
+        assert!(ledger.seal(&expected).is_ok());
+    }
+
+    #[test]
+    fn evaluator_failures_are_terminal_and_do_not_abort_accounting() {
+        let mut ledger = GlobalTrialLedger::new();
+        let config = SweepConfig {
+            sweep_id: "failure_receipt".into(),
+            mode: SweepMode::FixedSample,
+            challenger_family_spec: sample_spec(),
+            dataset_lineage: "dataset".into(),
+            target_metric: "score".into(),
+        };
+        let receipt =
+            SweepEngine::execute_sweep(&config, &mut ledger, |_| Err("evaluator crashed".into()))
+                .unwrap();
+        assert_eq!(receipt.execution_failures, 6);
+        assert_eq!(receipt.variants_evaluated, 6);
+        let expected: Vec<_> = ledger
+            .entries()
+            .iter()
+            .map(|e| e.variant_hash.clone())
+            .collect();
+        assert_eq!(ledger.seal(&expected).unwrap().execution_failed_trials, 6);
+    }
+
+    #[test]
+    fn completed_fixed_sweep_replay_is_idempotent() {
+        let mut ledger = GlobalTrialLedger::new();
+        let config = SweepConfig {
+            sweep_id: "replay_receipt".into(),
+            mode: SweepMode::FixedSample,
+            challenger_family_spec: sample_spec(),
+            dataset_lineage: "dataset".into(),
+            target_metric: "score".into(),
+        };
+        SweepEngine::execute_sweep(&config, &mut ledger, |_| Ok(1.0)).unwrap();
+        let choices = ledger.research_choice_count();
+        let attempts = ledger.evaluation_attempt_count();
+        let replay = SweepEngine::execute_sweep(&config, &mut ledger, |_| {
+            panic!("terminal replay must not reevaluate a completed trial")
+        })
+        .unwrap();
+        assert_eq!(ledger.research_choice_count(), choices);
+        assert_eq!(ledger.evaluation_attempt_count(), attempts + choices);
+        assert!(ledger.entries().iter().all(|entry| entry.status.is_terminal()));
+        assert_eq!(replay.variants_evaluated, 0);
+        assert_eq!(replay.variants_replayed, choices as usize);
+        assert_eq!(replay.total_trials_registered, 0);
+        assert_eq!(replay.best_variant_score, Some(1.0));
+        assert!(replay.best_variant_id.is_some());
+    }
+
+    #[test]
+    fn changed_target_metric_cannot_alias_a_terminal_replay() {
+        let mut ledger = GlobalTrialLedger::new();
+        let mut config = SweepConfig {
+            sweep_id: "objective_lineage".into(),
+            mode: SweepMode::FixedSample,
+            challenger_family_spec: sample_spec(),
+            dataset_lineage: "dataset".into(),
+            target_metric: "net_r".into(),
+        };
+        SweepEngine::execute_sweep(&config, &mut ledger, |_| Ok(1.0)).unwrap();
+        config.target_metric = "sharpe".into();
+        let error = SweepEngine::execute_sweep(&config, &mut ledger, |_| {
+            panic!("objective mismatch must fail before evaluation")
+        })
+        .unwrap_err();
+        assert!(matches!(error, SweepError::InvalidSweepConfiguration(_)));
+        assert!(ledger
+            .entries()
+            .iter()
+            .all(|entry| entry.objective_metric == "net_r"));
     }
 
     #[test]
@@ -251,7 +403,10 @@ mod tests {
                 assert_eq!(open_decision, "O-032");
                 assert!(details.contains("BLOCKED_BY_O032"));
             }
-            other => panic!("Expected SequentialEvidenceAuthorityMissing error, got {:?}", other),
+            other => panic!(
+                "Expected SequentialEvidenceAuthorityMissing error, got {:?}",
+                other
+            ),
         }
 
         // Ledger must NOT have registered any uncertified trials

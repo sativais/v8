@@ -161,6 +161,14 @@ v8-core/
       phase2.rs     72-slice discovery/confirmation family
       phase3.rs     recoverability
       reconcile.rs  CandidateSnapshot join + PIT lineage (D-094)
+    kaizen/         offline challenger and research-debt accounting; never an
+                    active-learning or economic-authority path
+      mod.rs        module boundary and shared exports
+      challenger.rs preregistered fixed-grid challenger families
+      adaptive.rs   fixed-sample sweep execution; adaptive mode remains gated
+      research_debt.rs single GlobalTrialLedger lifecycle and trial identity
+      search_ledger.rs deterministic sealed-ledger JSONL and multiplicity
+                    summary persistence (D-119)
     report.rs       verdict report artifacts, ledger audit checks (hash-bound)
     cache.rs        content-addressed DAG cache
     evidence.rs     columnar ledger writer (LEDGER_FORMAT_SPEC)

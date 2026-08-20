@@ -85,6 +85,7 @@ subcommands:
   verdict         S7: verdict statistics on reduced tables
   report          S7: verdict report artifacts + audit
   oracle-coverage O3: Opportunity Universe representational coverage receipt
+  kaizen-fixed-sweep run a preregistered fixed sweep and emit lineage artifacts
   usdm-sim        finite-capital Binance USD-M portfolio simulator";
 
 fn main() {
@@ -113,6 +114,7 @@ fn main() {
         "verdict" => statistics::verdict(&args[2..]),
         "report" => report::report(&args[2..]),
         "oracle-coverage" => cmd_oracle_coverage(&args[2..]),
+        "kaizen-fixed-sweep" => cmd_kaizen_fixed_sweep(&args[2..]),
         "exit-ablation" => exit_ablation::run(&args[2..]),
         "usdm-sim" => cmd_usdm_sim(&args[2..]),
         other => {
@@ -121,6 +123,83 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+#[derive(serde::Deserialize)]
+struct FixedSweepRequest {
+    config: kaizen::SweepConfig,
+    scores_by_variant_id: std::collections::BTreeMap<String, f64>,
+    #[serde(default)]
+    errors_by_variant_id: std::collections::BTreeMap<String, String>,
+    out_dir: PathBuf,
+}
+
+fn cmd_kaizen_fixed_sweep(args: &[String]) -> i32 {
+    if args.len() != 1 {
+        eprintln!("usage: v8-core kaizen-fixed-sweep <request.json>");
+        return 2;
+    }
+    let bytes = match std::fs::read(&args[0]) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("cannot read {}: {error}", args[0]);
+            return 1;
+        }
+    };
+    let request: FixedSweepRequest = match serde_json::from_slice(&bytes) {
+        Ok(request) => request,
+        Err(error) => {
+            eprintln!("invalid fixed-sweep request: {error}");
+            return 1;
+        }
+    };
+    if request.config.mode != kaizen::SweepMode::FixedSample {
+        eprintln!("adaptive sweep remains BLOCKED_BY_O032");
+        return 1;
+    }
+    let expected: Vec<_> = match request.config.challenger_family_spec.generate_variants() {
+        Ok(variants) => variants
+            .into_iter()
+            .map(|variant| variant.variant_hash)
+            .collect(),
+        Err(error) => {
+            eprintln!("invalid fixed sweep: {error}");
+            return 1;
+        }
+    };
+    let mut ledger = kaizen::GlobalTrialLedger::new();
+    let receipt = match kaizen::SweepEngine::execute_sweep(&request.config, &mut ledger, |variant| {
+        if let Some(error) = request.errors_by_variant_id.get(&variant.variant_id) {
+            return Err(error.clone());
+        }
+        request
+            .scores_by_variant_id
+            .get(&variant.variant_id)
+            .copied()
+            .ok_or_else(|| format!("missing evaluator result for {}", variant.variant_id))
+    }) {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            eprintln!("fixed sweep failed: {error}");
+            return 1;
+        }
+    };
+    let summary = match ledger.save_artifacts(&expected, &request.out_dir) {
+        Ok(summary) => summary,
+        Err(error) => {
+            eprintln!("search ledger artifact failure: {error}");
+            return 1;
+        }
+    };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "receipt": receipt,
+            "multiple_testing": summary
+        }))
+        .unwrap()
+    );
+    0
 }
 
 fn cmd_gpu_probe(args: &[String]) -> i32 {
