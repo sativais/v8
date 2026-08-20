@@ -295,11 +295,7 @@ fn windowed_prior_extremes(
 /// with both alphabetical layout and signal merit.
 fn dispatch_order() -> Vec<(&'static str, &'static str)> {
     let mut ids: Vec<&'static str> = experts::TABLE.iter().map(|(id, _, _, _)| *id).collect();
-    ids.sort_by_key(|id| {
-        let mut c = crate::hash::Canon::new();
-        c.push_str(id);
-        c.finish_sha1_hex()
-    });
+    ids.sort_by_key(|id| experts::allocation_alias_hash(id));
     ids.into_iter()
         .map(|id| {
             let (_, _, ver, _) = experts::TABLE

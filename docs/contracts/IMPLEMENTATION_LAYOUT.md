@@ -172,6 +172,9 @@ v8-core/
                     Linux Vulkan f64 GPU backend (D-098)
     scheduler.rs    deterministic task scheduling/chunking and fail-closed
                     worker handling
+    allocation_rename_audit.rs
+                    D-120 finite-capital R-ALLOC semantic-alias sensitivity;
+                    audit-only, no ranker or policy mutation
     runloop.rs      S4 per-bar composition and runtime dispatch wiring
   tests/            empty — parity is proven by #[cfg(test)] unit tests
                      embedded in each src/*.rs module plus the Python-side

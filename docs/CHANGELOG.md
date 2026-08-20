@@ -2,6 +2,14 @@
 
 Format: dated, brief, reversible. This log records document and architecture decisions — never economics. Each entry names the artifacts it changed.
 
+## 2026-08-21 — Measure R-ALLOC Semantic-Name Sensitivity (D-120)
+
+Issue #190 corrects the finite-capital simulator to use the declared canonical R-ALLOC hash order and adds an audit-only semantic-alias observation path. Canonical Expert behavior, candidate/cashflow identity and the allocation rule remain unchanged. The wired audit performs a repeated baseline determinism check and 100 deterministic alias trials before publishing one `scheduler_rename_sensitivity.json` receipt with terminal-equity distribution, dispatch-order identities and directly observed comparable-contention churn.
+
+The original work-item drift is corrected: `scheduler.rs` remains the K4 compute scheduler, nonexistent scheduler/runloop types are not introduced, and arXiv:2608.08405 is used only as experimental-design motivation. The audit remains `portfolio_conditional` and `NO_ECONOMIC_CLAIM`; it does not add a ranker, optimize allocation, access frozen OOS data, or authorize live capital.
+
+Artifacts changed: `v8-core/src/allocation_rename_audit.rs`, `v8-core/src/usdm_sim.rs`, `v8-core/src/experts/mod.rs`, `v8-core/src/main.rs`, `docs/issues/ISSUE_AUD006B_SCHEDULER_RENAME_SENSITIVITY.md`, `docs/audits/ALLOCATION_RENAME_SENSITIVITY_AUDIT.md`, its TR counterpart, `RUNTIME_SCHEDULER_SPEC`, implementation layout, decision registers, monograph builder, and generated EN/TR monographs.
+
 ## 2026-08-19 — Deploy V8 Work-Item / PR Governance v1.2 and Start Measured Pilot (D-117)
 
 Deployed the canonical V8 Work-Item, Pull-Request & Merge Governance v1.2 pack across the repository:

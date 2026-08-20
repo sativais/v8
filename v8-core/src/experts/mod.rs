@@ -42,6 +42,13 @@ pub mod volume_climax_reversal;
 pub mod volume_confirmed_breakout;
 
 use base::{ExpertEval, FeatMap};
+/// Current R-ALLOC semantic-name ordering key. This does not alter canonical
+/// Expert identity; rename audits perturb only this dispatch key.
+pub fn allocation_alias_hash(alias: &str) -> String {
+    let mut canonical = crate::hash::Canon::new();
+    canonical.push_str(alias);
+    canonical.finish_sha1_hex()
+}
 
 pub type PortFn = fn(&FeatMap, &str, &str) -> ExpertEval;
 
