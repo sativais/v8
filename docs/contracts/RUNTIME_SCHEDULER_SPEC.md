@@ -95,6 +95,23 @@ claim is admissible until it is independently renewed.
 5. An expert that reads a fact with `available_time > D` fails the state
    builder check before evaluation.
 
+### 5.1 R-ALLOC rename-sensitivity observation
+
+D-120 requires the finite-capital USD-M simulator to share the same canonical
+R-ALLOC order used by the candidate path. An audit may substitute a bijective
+semantic alias only as the input to the dispatch hash. Canonical Expert ID,
+behavior, candidate identity, cashflow lineage and persisted records remain
+unchanged. This is measurement of the current tie-break, not a ranker or an
+alternative allocation policy.
+
+The audit runs a repeated baseline determinism check and 100 versioned alias
+trials in memory. It publishes only after every trial succeeds and reports
+terminal-equity sensitivity plus admitted-set capture churn over directly
+observed comparable global allocation epochs `(available_time, symbol)`. The
+global key intentionally spans direction because concurrency, heat and balance
+capacity are shared. With no comparable capture denominator it reports a typed
+`NOT_IDENTIFIABLE_NO_CAPTURE_CONTENTION`, not zero churn.
+
 ## 6. Evidence and citations
 
 - **LITERATURE_SUPPORTED:** the bar-driven heartbeat + FIFO event queue

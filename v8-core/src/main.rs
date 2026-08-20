@@ -27,6 +27,7 @@
 //! (PARITY_AND_IDENTITY_SPEC G5; COMPUTE_SCHEDULING_SPEC §1).
 
 mod account;
+mod allocation_rename_audit;
 mod allocator;
 mod analysis;
 mod authority;
@@ -85,6 +86,7 @@ subcommands:
   verdict         S7: verdict statistics on reduced tables
   report          S7: verdict report artifacts + audit
   oracle-coverage O3: Opportunity Universe representational coverage receipt
+  allocation-rename-audit  audit USD-M slot allocation under semantic aliases
   usdm-sim        finite-capital Binance USD-M portfolio simulator";
 
 fn main() {
@@ -108,6 +110,7 @@ fn main() {
         "experiment" => experiment::run(&args[2..]),
         "reconcile" => analysis::reconcile(&args[2..]),
         "analysis" => analysis::analysis(&args[2..]),
+        "allocation-rename-audit" => allocation_rename_audit::run_cli(&args[2..]),
         "cache-check" => cache::cache_check(&args[2..]),
         "ledger-check" => evidence::ledger_check(&args[2..]),
         "verdict" => statistics::verdict(&args[2..]),
